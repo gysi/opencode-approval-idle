@@ -1,0 +1,48 @@
+{
+  "name": "opencode-approval-idle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Defer OpenCode V2 permission prompts while composing a message",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "bun@1.4.3",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./tui": {
+      "types": "./dist/tui.d.ts",
+      "import": "./dist/tui.js"
+    }
+  },
+  "files": [
+    "dist",
+    "index.js",
+    "tui.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check .",
+    "check": "bun run format:check && bun run typecheck && bun run build"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.1.4"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.6.8 <0.7.0",
+    "@opentui/solid": ">=0.6.8 <0.7.0",
+    "solid-js": "1.9.12"
+  },
+  "devDependencies": {
+    "@opentui/core": "0.6.8",
+    "@opentui/solid": "0.6.8",
+    "@types/bun": "1.4.3",
+    "prettier": "3.6.2",
+    "solid-js": "1.9.12",
+    "typescript": "5.8.2"
+  }
+}
