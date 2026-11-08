@@ -1,9 +1,20 @@
 {
   "name": "opencode-approval-idle",
   "version": "0.1.0",
-  "private": true,
   "description": "Defer OpenCode V2 permission prompts while composing a message",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gysi/opencode-approval-idle.git"
+  },
+  "homepage": "https://github.com/gysi/opencode-approval-idle#readme",
+  "bugs": {
+    "url": "https://github.com/gysi/opencode-approval-idle/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "packageManager": "bun@1.4.3",
   "exports": {
@@ -25,6 +36,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepack": "bun run build",
     "typecheck": "tsc --noEmit",
     "format:check": "prettier --check .",
     "check": "bun run format:check && bun run typecheck && bun run build"

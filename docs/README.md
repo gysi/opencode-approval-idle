@@ -11,7 +11,15 @@ bun run format:check
 bun run build
 ```
 
-The checks validate types, formatting, and compilation. They do not start OpenCode, call models, or exercise permissions. No automated behavioral suite is included. Compiled output and dependencies are ignored by Git. The package is private; building it does not publish it.
+The checks validate types, formatting, and compilation. They do not start OpenCode, call models, or exercise permissions. No automated behavioral suite is included. Compiled output and dependencies are ignored by Git. npm includes the compiled files through the package's `files` allowlist; building or packing does not publish anything.
+
+## Packaging and releases
+
+`prepack` rebuilds `dist/` before npm packs or publishes the project. The release contains compiled JavaScript, declarations, root entry files, README, license, and package metadata. Source, development notes, dependencies, and local settings are not included. Registry installations use the prebuilt files and do not run the compilation step.
+
+Use `npm pack --dry-run` to inspect the package contents before releasing. Publish the checked package to npm, and keep the corresponding source commit and version tag on GitHub. Generated output and package archives stay out of Git; no release artifact needs to be committed or uploaded to GitHub.
+
+The npm package is the normal installation channel. Keep local-directory installation for development. `prepack` can also run for Git dependencies, so installing directly from GitHub may require build tools and should not be treated as equivalent to the prebuilt npm release.
 
 ## Architecture
 

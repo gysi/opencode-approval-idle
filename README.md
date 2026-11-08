@@ -2,7 +2,7 @@
 
 Keep OpenCode approval prompts from interrupting a message you're writing. New prompts wait until you send the message, clear the draft, or release them manually. Pausing your typing does not end the hold.
 
-Local, private plugin for one OpenCode terminal UI (TUI) on Linux.
+OpenCode V2 plugin for one local terminal UI (TUI) on Linux.
 
 ## How it works
 
@@ -14,11 +14,25 @@ Local, private plugin for one OpenCode terminal UI (TUI) on Linux.
 
 The plugin only delays showing approvals. You still choose Allow or Deny using OpenCode's normal controls. It does not change permission rules, log or transmit your draft text, or save drafts across exits. No separate server is needed.
 
-## Install locally
-
-From this checkout:
+## Install
 
 ```sh
+opencode plugin add opencode-approval-idle
+```
+
+Alternatively, add `"opencode-approval-idle"` to the existing `plugins` array in your global `opencode.jsonc`. One entry loads both the service and terminal components. Keep your other plugins and permission rules unchanged.
+
+If you already use a local checkout, remove its path entry before adding the npm package so the plugin is not loaded twice. Configuration changes reload automatically; use `/reload` if needed.
+
+To uninstall, run `opencode plugin remove opencode-approval-idle`, or remove the entry you added manually and reload.
+
+### From source
+
+Clone the repository and build it:
+
+```sh
+git clone https://github.com/gysi/opencode-approval-idle.git
+cd opencode-approval-idle
 bun install --frozen-lockfile --ignore-scripts
 bun run build
 ```
@@ -32,9 +46,7 @@ Add the checkout's absolute directory path to the existing `plugins` array in yo
 }
 ```
 
-Preserve your other plugins and settings. One entry loads both the service and terminal components; no npm linking or separate TUI entry is needed. Configuration changes reload automatically; use `/reload` if needed.
-
-To disable the plugin, remove only its entry and reload. Leave your permission rules unchanged.
+No npm linking or separate TUI entry is needed. To disable a source installation, remove only its path entry and reload.
 
 ## Commands
 
@@ -56,7 +68,9 @@ A manual hold on an empty field stays until you release it, or type and then cle
 - If the terminal stops communicating with the service, held approvals can appear after about thirty seconds. A pause in typing does not cause this: the plugin keeps the hold alive automatically.
 - If an approval remains hidden after sending, use the release command. Reloading or disabling the plugin can interrupt held operations.
 
-This plugin is not a guarantee against accidental approval. See [development notes](docs/README.md) for architecture, checks, and detailed limitations.
+In these cases a prompt can still appear while you're typing, and a keypress could answer it by accident.
+
+For architecture and development checks, see the [development notes](https://github.com/gysi/opencode-approval-idle/blob/main/docs/README.md).
 
 ## License
 

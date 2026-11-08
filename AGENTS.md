@@ -1,6 +1,6 @@
 # Agent guidance
 
-This is a private, experimental OpenCode V2 server + TUI plugin. Read `README.md`, `docs/README.md`, and the active `IDLE` plan before changes. Use TypeScript, ESM, Bun, and ordinary async functions. The API target is OpenCode 2.1.4; type compatibility is not proof of real-host behavior.
+This is an OpenCode V2 server + TUI plugin. Read `README.md`, `docs/README.md`, and the completed `IDLE` plan before changes. Use TypeScript, ESM, Bun, and ordinary async functions. The API target is OpenCode 2.1.4; type compatibility is not proof of real-host behavior.
 
 - Never approve, reject, rewrite permission rules, or change a permission evaluation's effect. Delay only existing `ask` evaluations; native OpenCode still owns the decision.
 - Observe keyboard/paste activity passively. Never consume, prevent, replay, log, or send key contents. Send only session IDs over the authenticated public RPC client with an explicit location.
