@@ -2,6 +2,8 @@
 
 Approval prompts are deferred while a message is being drafted. A TUI component detects composition, and a service component delays new approval prompts. Both are part of one package and communicate through OpenCode's authenticated, location-scoped RPC. No OpenCode source changes or separate server process are required.
 
+The [project README](../README.md) and source describe current behavior. [Active plans](#active-plans) describe intended changes. [Completed plans](#completed-plans) preserve earlier decisions and verification results.
+
 ## Development commands
 
 ```sh
@@ -59,4 +61,23 @@ The TUI refreshes active holds every five seconds. A hold expires after thirty s
 - [OpenCode source baseline](https://github.com/anomalyco/opencode/tree/68bc26b7da1990ce10ffecfbc1e09eb13aa5d824): native composer clearing and permission presentation behavior.
 - [Issue #56156](https://github.com/anomalyco/opencode/issues/56156) discusses typing during permission/form prompts. Saved drafts are distinct from preserving subsequent input ownership.
 
-- [Completed POC plan and manual results](plans/2026-10-27-IDLE-hold-until-send.md).
+## Active plans
+
+- `NAV`: [Approval holds during navigation](plans/2026-12-23-NAV-approval-holds-during-navigation.md) — **Planned**. Check host compatibility and fix focus recovery, make deferral configurable across navigation tabs and subagent views, and show waiting approvals when the input footer is hidden.
+
+## Completed plans
+
+- `IDLE`: [Defer approvals while drafting](plans/2026-10-27-IDLE-hold-until-send.md) — **Completed**. Initial proof of concept and manual results for draft detection, approval deferral, and the footer badge.
+
+## Plan conventions
+
+Create a plan for a substantial feature or a fix that needs investigation or design decisions. Small, straightforward changes can skip the plan.
+
+1. **Create and index.** Use `docs/plans/YYYY-MM-DD-SLUG-descriptive-name.md` with the creation date and a short, stable uppercase slug. Start with a letter and use only letters and digits. Keep slugs unique across all plans, including dropped work. Link the file under Active plans with status **Planned**.
+2. **Describe the work.** Include a title, `Slug:`, `Status:`, the problem, intended behavior, scope, key decisions, and implementation and verification checklists. An issue link is optional. Include enough context to understand the plan on its own.
+3. **Track progress.** Mark the plan **In progress** when work begins. Keep the plan and index in sync as decisions change. Check off verified work only. Record static checks, host tests, and user observations separately. Leave manual checks open until the user performs them.
+4. **Close the plan.** Mark it **Completed** and move its index entry to Completed plans. For abandoned work, mark it **Dropped**, record why, and add a Dropped plans section when needed. Keep the original file path in both cases. Give later work its own plan when warranted.
+
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) with the relevant plan slug as the scope, for example `fix(NAV): recheck empty input when focus returns`. Omit the scope for unrelated changes, such as `docs: correct an installation link`. To find commits for a plan, use `git log --fixed-strings --grep='(NAV):'` with its slug.
