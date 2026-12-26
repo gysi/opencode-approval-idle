@@ -6,6 +6,7 @@ export interface CompositionUpdate {
   sequence: number;
   generation: number;
   active: boolean;
+  exceptChildID?: string;
 }
 
 export interface CompositionStatus {
@@ -25,6 +26,7 @@ export const ApprovalIdle = Rpc.define({
           sequence: { type: "integer", minimum: 1 },
           generation: { type: "integer", minimum: 1 },
           active: { type: "boolean" },
+          exceptChildID: { type: "string", minLength: 1, maxLength: 160 },
         },
         required: ["clientID", "sessionID", "sequence", "generation", "active"],
         additionalProperties: false,

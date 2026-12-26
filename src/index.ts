@@ -33,20 +33,22 @@ export default Plugin.define({
       await ctx.permission.hook("evaluate", async (event) => {
         if (event.effect !== "ask" || !gate.active) return;
 
-        const sessions: string[] = [];
-        let sessionID: string | undefined = event.sessionID;
-        while (sessionID) {
-          if (sessions.includes(sessionID) || sessions.length >= 32) {
+        const seen = new Set<string>();
+        let sessionID: string = event.sessionID;
+        while (true) {
+          if (seen.has(sessionID) || seen.size >= 32) {
             throw new Error("Approval idle could not resolve session ancestry");
           }
+          seen.add(sessionID);
           const session = await ctx.session.get({ sessionID });
           // Cross-location children are outside the plugin's supported scope.
           if (session.location.directory !== ctx.location.directory) return;
-          sessions.push(sessionID);
+          if (!session.parentID) break;
           sessionID = session.parentID;
         }
 
-        await gate.wait(sessions);
+        // Verify the family from the request itself, including for exceptions.
+        await gate.wait({ sessionID: event.sessionID, rootID: sessionID });
         // Do not assign event.effect or send a permission reply here.
       });
 

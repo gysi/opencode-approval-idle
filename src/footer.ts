@@ -3,7 +3,10 @@ import { RGBA } from "@opentui/core";
 import { jsx } from "@opentui/solid/jsx-runtime";
 
 /** Passive themed badge; it is not an approval button. */
-export function footerHint(theme: Context["theme"]) {
+export function footerHint(
+  theme: Context["theme"],
+  placement: "footer" | "navigation" | "navigationWithDraft" = "footer",
+) {
   const warning = theme.text.feedback.warning.base;
   const base = theme.background.base;
   const badge = RGBA.fromValues(
@@ -15,8 +18,8 @@ export function footerHint(theme: Context["theme"]) {
 
   return jsx("box", {
     flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: 2,
+    flexWrap: placement === "footer" ? "wrap" : "nowrap",
+    columnGap: placement === "footer" ? 2 : 1,
     flexShrink: 1,
     minWidth: 0,
     children: [
@@ -27,14 +30,18 @@ export function footerHint(theme: Context["theme"]) {
         flexShrink: 0,
         children: " △ Approval waiting ",
       }),
-      jsx("text", {
-        fg: theme.text.muted,
-        wrapMode: "none",
-        truncate: true,
-        flexShrink: 1,
-        minWidth: 0,
-        children: "send or clear your draft",
-      }),
+      placement !== "navigation" &&
+        jsx("text", {
+          fg: theme.text.muted,
+          wrapMode: "none",
+          truncate: true,
+          flexShrink: 1,
+          minWidth: 0,
+          children:
+            placement === "footer"
+              ? "send or clear your draft"
+              : "· return to your draft",
+        }),
     ],
   });
 }

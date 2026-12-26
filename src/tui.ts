@@ -1,7 +1,17 @@
 import { Plugin } from "@opencode/plugin/tui";
-import type { Context } from "@opencode/plugin/tui/context";
-import type { EditBufferRenderable, KeyEvent } from "@opentui/core";
-import { createComponent, createSignal, Show } from "solid-js";
+import type { Context, SlotMap } from "@opencode/plugin/tui/context";
+import {
+  CliRenderEvents,
+  type EditBufferRenderable,
+  type KeyEvent,
+} from "@opentui/core";
+import {
+  createComponent,
+  createEffect,
+  createRoot,
+  createSignal,
+  Show,
+} from "solid-js";
 import { footerHint } from "./footer.js";
 import {
   ApprovalIdle,
@@ -9,11 +19,17 @@ import {
   type CompositionUpdate,
 } from "./rpc.js";
 
-interface Hold {
+interface Target {
   sessionID: string;
   location: NonNullable<Context["location"]>;
+}
+
+interface Hold extends Target {
   generation: number;
-  keepWhenEmpty: boolean;
+  submitted?: number;
+  draft: boolean;
+  manual: boolean;
+  exceptChildID?: string;
   waiting: boolean;
 }
 
@@ -24,7 +40,10 @@ export default Plugin.define({
     const clientID = crypto.randomUUID();
     const lifetime = new AbortController();
     const holds = new Map<string, Hold>();
-    const sending = new Map<string, number>();
+    // Only an explicit boolean false opts out of either protection.
+    const deferNavigation = ctx.options.deferWhileNavigating !== false;
+    const deferChild = ctx.options.deferWhileViewingSubagentWithDraft !== false;
+    let browsing: string | undefined;
     const [footerVersion, setFooterVersion] = createSignal(0);
     const refreshFooter = () => setFooterVersion((version) => version + 1);
     let generation = 0;
@@ -32,6 +51,7 @@ export default Plugin.define({
     let disposed = false;
     let failed = false;
     let transport = Promise.resolve();
+    let viewTimer: ReturnType<typeof setTimeout> | undefined;
     let watched:
       | {
           editor: EditBufferRenderable;
@@ -67,10 +87,23 @@ export default Plugin.define({
         sequence: ++sequence,
         generation: hold.generation,
         active,
+        ...(active && hold.exceptChildID
+          ? { exceptChildID: hold.exceptChildID }
+          : {}),
       };
       let observedFooterVersion = 0;
       const request = transport.then(async () => {
         if (disposed && active) return undefined;
+        // A queued exception could otherwise release a request permanently
+        // after the user has left the child or taken a manual hold.
+        if (
+          input.exceptChildID &&
+          (holds.get(hold.sessionID) !== hold ||
+            input.exceptChildID !== hold.exceptChildID ||
+            input.exceptChildID !== view()?.childID)
+        ) {
+          delete input.exceptChildID;
+        }
         const signal = disposed
           ? AbortSignal.timeout(2000)
           : AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]);
@@ -90,7 +123,11 @@ export default Plugin.define({
         (status) => {
           if (!status) return undefined;
           failed = false;
-          if (active && holds.get(hold.sessionID) === hold) {
+          if (
+            active &&
+            holds.get(hold.sessionID) === hold &&
+            input.exceptChildID === hold.exceptChildID
+          ) {
             // Do not erase a newer held event with an older zero-count snapshot.
             if (
               status.waiting > 0 ||
@@ -116,19 +153,23 @@ export default Plugin.define({
       );
     }
 
-    function scope():
-      | Omit<Hold, "generation" | "keepWhenEmpty" | "waiting">
-      | undefined {
+    function view() {
       const route = ctx.ui.router.current();
       if (route.type !== "session") return;
       const sessionID = ctx.data.session.root(route.sessionID);
       const session = ctx.data.session.get(sessionID);
       if (!session || session.parentID) return;
-      return { sessionID, location: session.location };
+      return {
+        target: { sessionID, location: session.location },
+        childID: route.sessionID !== sessionID ? route.sessionID : undefined,
+      };
     }
 
     function nativeComposer(): boolean {
+      const current = view();
       return (
+        current !== undefined &&
+        !current.childID &&
         ctx.keymap.mode.current() === "base" &&
         ctx.renderer.currentFocusedEditor != null &&
         ctx.keymap.commands().some((command) => {
@@ -140,10 +181,79 @@ export default Plugin.define({
       );
     }
 
+    function begin(target: Target): Hold {
+      const current = holds.get(target.sessionID);
+      if (current) return current;
+      const hold: Hold = {
+        ...target,
+        generation: ++generation,
+        draft: false,
+        manual: false,
+        waiting: false,
+      };
+      holds.set(hold.sessionID, hold);
+      void publish(hold, true);
+      return hold;
+    }
+
+    function navigationRoot() {
+      const current = view();
+      if (!current || current.childID) return;
+      const mode = ctx.keymap.mode.current();
+      // Shell output temporarily covers the parent's tabs with a modal layer.
+      if (
+        mode === "composer" ||
+        (mode === "modal" && browsing === current.target.sessionID)
+      ) {
+        return current.target;
+      }
+    }
+
+    function reconcile(hold: Hold): void {
+      const navigating =
+        deferNavigation && navigationRoot()?.sessionID === hold.sessionID;
+      const protectedHold = hold.manual || hold.submitted !== undefined;
+      if (!hold.draft && !protectedHold && !navigating) {
+        holds.delete(hold.sessionID);
+        refreshFooter();
+        void publish(hold, false);
+        return;
+      }
+
+      const current = view();
+      const exceptChildID =
+        !deferChild &&
+        !protectedHold &&
+        hold.draft &&
+        current?.target.sessionID === hold.sessionID
+          ? current.childID
+          : undefined;
+      if (hold.exceptChildID !== exceptChildID) {
+        hold.exceptChildID = exceptChildID;
+        void publish(hold, true);
+      }
+    }
+
+    // Save only the presence of a draft while its parent editor is available.
+    function observeBuffer(hold: Hold, editor: EditBufferRenderable): void {
+      const draft =
+        editor.editBuffer.getLineCount() !== 1 ||
+        editor.editBuffer.getEOL().offset !== 0;
+      if (draft === hold.draft) return;
+      if (draft && hold.submitted === hold.generation) {
+        // Text after the submit clear belongs to the next draft. Navigation
+        // during submission must not advance the generation on its own.
+        hold.generation = ++generation;
+      }
+      if (!draft) hold.manual = false;
+      hold.draft = draft;
+      refreshFooter();
+    }
+
     function watchComposer(): void {
       const editor = ctx.renderer.currentFocusedEditor;
-      const target = scope();
-      if (!editor || !target) return;
+      const target = view()?.target;
+      if (!editor || editor.isDestroyed || !target) return;
       if (
         watched?.editor === editor &&
         watched.sessionID === target.sessionID
@@ -154,77 +264,95 @@ export default Plugin.define({
       watched?.stop();
 
       let pending: ReturnType<typeof setTimeout> | undefined;
+      const current = () =>
+        !disposed &&
+        !editor.isDestroyed &&
+        ctx.renderer.currentFocusedEditor === editor &&
+        nativeComposer() &&
+        view()?.target.sessionID === target.sessionID;
       const check = () => {
-        pending = undefined;
-        if (
-          disposed ||
-          editor.isDestroyed ||
-          ctx.renderer.currentFocusedEditor !== editor ||
-          !nativeComposer() ||
-          scope()?.sessionID !== target.sessionID
-        ) {
-          return;
-        }
+        if (pending !== undefined) clearTimeout(pending);
         const hold = holds.get(target.sessionID);
         if (!hold) return;
-        // Read only buffer positions, never the draft text or selection.
-        const empty =
-          editor.editBuffer.getLineCount() === 1 &&
-          editor.editBuffer.getEOL().offset === 0;
-        if (!empty) {
-          hold.keepWhenEmpty = false;
-          return;
-        }
-        // OpenCode clears the editor before admission. That is not cancellation.
-        if (
-          hold.keepWhenEmpty ||
-          sending.get(hold.sessionID) === hold.generation
-        ) {
-          return;
-        }
-        holds.delete(hold.sessionID);
-        sending.delete(hold.sessionID);
-        refreshFooter();
-        void publish(hold, false);
+        const expected = hold.generation;
+        // Release only after the native edit and its callbacks finish.
+        pending = setTimeout(() => {
+          pending = undefined;
+          if (
+            holds.get(target.sessionID) !== hold ||
+            hold.generation !== expected ||
+            !current()
+          ) {
+            return;
+          }
+          observeBuffer(hold, editor);
+          reconcile(hold);
+        }, 0);
       };
       const changed = () => {
-        if (pending !== undefined) clearTimeout(pending);
-        // Let the native edit and its content-change callbacks finish first.
-        pending = setTimeout(check, 0);
+        const hold = holds.get(target.sessionID);
+        if (hold && current()) observeBuffer(hold, editor);
+        check();
       };
       editor.editBuffer.on("content-changed", changed);
       watched = {
         editor,
         sessionID: target.sessionID,
-        check: changed,
+        check,
         stop: () => {
           if (pending !== undefined) clearTimeout(pending);
           editor.editBuffer.off("content-changed", changed);
         },
       };
-      changed();
+      check();
     }
 
-    function compose(keepWhenEmpty = false): void {
-      const target = scope();
-      if (!target) return;
-      const current = holds.get(target.sessionID);
-      if (current && sending.get(target.sessionID) !== current.generation)
-        return;
-      const hold: Hold = {
-        ...target,
-        generation: ++generation,
-        keepWhenEmpty,
-        waiting: false,
-      };
-      holds.set(hold.sessionID, hold);
-      refreshFooter();
-      void publish(hold, true);
+    function syncView(): void {
+      viewTimer = undefined;
+      if (disposed) return;
+      const current = view();
+      const navigation = navigationRoot();
+      if (browsing !== navigation?.sessionID) {
+        browsing = navigation?.sessionID;
+        if (navigation && deferNavigation) begin(navigation);
+        refreshFooter();
+      }
+
+      const parentFocused = nativeComposer();
+      if (parentFocused) watchComposer();
+      for (const hold of holds.values()) {
+        // A newly mounted parent needs its own post-restoration buffer check.
+        if (
+          parentFocused &&
+          hold.sessionID === current?.target.sessionID &&
+          !hold.exceptChildID
+        ) {
+          continue;
+        }
+        reconcile(hold);
+      }
+    }
+
+    function scheduleView(): void {
+      if (viewTimer === undefined) viewTimer = setTimeout(syncView, 0);
+    }
+
+    function focusChanged(): void {
+      watched?.stop();
+      watched = undefined;
+      scheduleView();
+    }
+
+    function compose(): void {
+      const target = view()?.target;
+      const editor = ctx.renderer.currentFocusedEditor;
+      if (!target || !editor || editor.isDestroyed) return;
+      observeBuffer(begin(target), editor);
+      watchComposer();
     }
 
     function keypress(event: KeyEvent): void {
       if (disposed || !nativeComposer()) return;
-      watchComposer();
       if (
         event.name === "return" &&
         !event.shift &&
@@ -232,9 +360,15 @@ export default Plugin.define({
         !event.meta &&
         !event.option
       ) {
-        const target = scope();
+        const target = view()?.target;
         const hold = target && holds.get(target.sessionID);
-        if (hold) sending.set(hold.sessionID, hold.generation);
+        const editor = ctx.renderer.currentFocusedEditor;
+        if (hold && editor && !editor.isDestroyed) {
+          observeBuffer(hold, editor);
+          // Blank Enter need not enqueue a user message.
+          if (hold.draft) hold.submitted = hold.generation;
+          watchComposer();
+        }
         return;
       }
       if (event.name === "escape" || event.super || event.hyper) return;
@@ -247,33 +381,43 @@ export default Plugin.define({
     }
 
     function paste(): void {
-      if (!disposed && nativeComposer()) {
-        watchComposer();
-        compose();
-      }
+      if (!disposed && nativeComposer()) compose();
     }
 
     // Observe before host dispatch, without consuming or replaying input.
     ctx.renderer.keyInput.prependListener("keypress", keypress);
     ctx.renderer.keyInput.prependListener("paste", paste);
+    ctx.renderer.on(CliRenderEvents.FOCUSED_EDITOR, focusChanged);
+
+    // A route change may leave both focus and input mode unchanged.
+    const stopView = createRoot((dispose) => {
+      createEffect(() => {
+        view();
+        ctx.keymap.mode.current();
+        ctx.keymap.commands();
+        scheduleView();
+      });
+      return dispose;
+    });
 
     const stopAdmission = ctx.data.on("session.inbox.enqueued", (event) => {
       if (event.data.item.type !== "user") return;
       const sessionID = event.data.sessionID;
-      const sent = sending.get(sessionID);
-      if (sent === undefined) return;
-      sending.delete(sessionID);
       const hold = holds.get(sessionID);
       if (
         !hold ||
-        hold.generation !== sent ||
+        hold.submitted === undefined ||
         event.location?.directory !== hold.location.directory
       ) {
         return;
       }
-      holds.delete(sessionID);
+      if (hold.generation === hold.submitted) {
+        hold.draft = false;
+        hold.manual = false;
+      }
+      hold.submitted = undefined;
       refreshFooter();
-      void publish(hold, false);
+      reconcile(hold);
     });
     const stopHeld = rpc.events.on("held", (event) => {
       const sessionID = event.data.sessionID;
@@ -288,21 +432,46 @@ export default Plugin.define({
       for (const hold of holds.values()) void publish(hold, true);
     }, 5000);
 
+    function indicator(
+      input: SlotMap["prompt.footer.status"] | SlotMap["session.composer.top"],
+      aboveTabs: boolean,
+    ) {
+      const placement = () => {
+        footerVersion();
+        const route = ctx.ui.router.current();
+        if (
+          route.type !== "session" ||
+          input.sessionID !== route.sessionID ||
+          ("mode" in input && input.mode === "shell")
+        ) {
+          return;
+        }
+        const rootID = ctx.data.session.root(route.sessionID);
+        const hold = holds.get(rootID);
+        if (!hold?.waiting) return;
+        const away = route.sessionID !== rootID || browsing === rootID;
+        if (away !== aboveTabs) return;
+        if (!away) return "footer";
+        return hold.draft ? "navigationWithDraft" : "navigation";
+      };
+      return createComponent(Show, {
+        keyed: true,
+        get when() {
+          return placement();
+        },
+        get children() {
+          return footerHint(ctx.theme, placement());
+        },
+      });
+    }
+
     const stopFooter = ctx.ui.slot({
       append: "prompt.footer.status",
-      render: (input) =>
-        createComponent(Show, {
-          keyed: true,
-          get when() {
-            footerVersion();
-            if (!input.sessionID || input.mode !== "normal") return false;
-            const rootID = ctx.data.session.root(input.sessionID);
-            return holds.get(rootID)?.waiting === true;
-          },
-          get children() {
-            return footerHint(ctx.theme);
-          },
-        }),
+      render: (input) => indicator(input, false),
+    });
+    const stopAboveTabs = ctx.ui.slot({
+      append: "session.composer.top",
+      render: (input) => indicator(input, true),
     });
 
     ctx.keymap.layer(() => ({
@@ -314,11 +483,17 @@ export default Plugin.define({
           group: "Approval idle",
           palette: true,
           run: () => {
-            if (!scope()) {
+            const target = view()?.target;
+            if (!target) {
               toast("Open an existing chat session first.", true);
               return;
             }
-            compose(true);
+            const hold = begin(target);
+            if (hold.submitted === hold.generation) {
+              hold.generation = ++generation;
+            }
+            hold.manual = true;
+            reconcile(hold);
           },
         },
         {
@@ -329,7 +504,6 @@ export default Plugin.define({
           run: async () => {
             const pending = [...holds.values()];
             holds.clear();
-            sending.clear();
             refreshFooter();
             if (pending.length === 0) {
               toast("This TUI has no composition holds.");
@@ -365,16 +539,19 @@ export default Plugin.define({
     return async () => {
       disposed = true;
       clearInterval(heartbeat);
+      stopView();
+      ctx.renderer.off(CliRenderEvents.FOCUSED_EDITOR, focusChanged);
+      if (viewTimer !== undefined) clearTimeout(viewTimer);
       watched?.stop();
       ctx.renderer.keyInput.off("keypress", keypress);
       ctx.renderer.keyInput.off("paste", paste);
       stopAdmission();
       stopHeld();
       stopFooter();
+      stopAboveTabs();
       lifetime.abort();
       const pending = [...holds.values()];
       holds.clear();
-      sending.clear();
       for (const hold of pending) await publish(hold, false);
     };
   },

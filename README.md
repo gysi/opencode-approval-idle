@@ -48,6 +48,29 @@ Add the checkout's absolute directory path to the existing `plugins` array in yo
 
 No npm linking or separate TUI entry is needed. To disable a source installation, remove only its path entry and reload.
 
+## Navigation and options
+
+By default, approvals wait while you browse **Subagents**, **Shell**, **Jobs**, or **Terminals**, including while you view shell output. Returning to an empty input or opening a subagent with no parent draft ends that hold. You don't need to press another key.
+
+With an unfinished parent draft, approvals stay deferred even when you open a subagent. When the input footer is hidden, **△ Approval waiting** appears above the tabs for a waiting request. **Return to your draft** appears alongside it if you have one.
+
+Both settings default to `true`. To change them, replace your existing plugin entry with one object, keeping the same package name or checkout path:
+
+```jsonc
+{
+  "package": "/absolute/path/to/opencode-approval-idle",
+  "options": {
+    "deferWhileNavigating": true,
+    "deferWhileViewingSubagentWithDraft": true,
+  },
+}
+```
+
+- `deferWhileNavigating: false` lets approvals appear while browsing when there is no draft.
+- `deferWhileViewingSubagentWithDraft: false` lets the subagent you're watching show its own approvals despite a parent draft. Parent and sibling requests still wait. **An unanswered request may follow you back to the parent.** Once OpenCode displays it, the plugin cannot hide it again.
+
+Neither option overrides a manual hold or a pending submission.
+
 ## Commands
 
 Open the command palette and search for **Approval idle**:
