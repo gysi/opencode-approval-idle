@@ -69,10 +69,11 @@ For the optional child exception, the service resolves the request's root throug
 
 ## Active plans
 
-- `NAV`: [Approval holds during navigation](plans/2026-12-23-NAV-approval-holds-during-navigation.md) — **In progress**. The original focus issue, default navigation and subagent behavior, and both indicators passed live checks. The non-default settings still need live verification.
+None.
 
 ## Completed plans
 
+- `NAV`: [Approval holds during navigation](plans/2026-12-23-NAV-approval-holds-during-navigation.md) — **Completed**. Focus recovery, configurable navigation and subagent deferral, and a waiting indicator above the tabs.
 - `IDLE`: [Defer approvals while drafting](plans/2026-10-27-IDLE-hold-until-send.md) — **Completed**. Initial proof of concept and manual results for draft detection, approval deferral, and the footer badge.
 
 ## Plan conventions

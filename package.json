@@ -1,6 +1,6 @@
 {
   "name": "opencode-approval-idle",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Defer OpenCode V2 permission prompts while composing a message",
   "license": "MIT",
   "repository": {
